@@ -3,15 +3,32 @@
 > Panduan ini ditulis dari dokumentasi publik dan **belum diuji dengan akun asli**.
 > Cocokkan nama field dan URL dengan dokumentasi resmi di portal affiliate sebelum dipakai.
 
-## 1. Daftar dan ambil kredensial
-1. Daftar program **Shopee Affiliate Indonesia**: https://affiliate.shopee.co.id dan tunggu akun disetujui.
-2. Buka halaman **Open API** di portal affiliate (https://affiliate.shopee.co.id/open_api).
-3. Ajukan/aktifkan akses API, lalu catat **AppID** dan **Secret**.
-4. Simpan sebagai variabel lingkungan, jangan di-commit:
+## 1. Mendapatkan AppID dan Secret (langkah demi langkah)
+
+Prasyarat: akun Shopee Affiliate Indonesia yang sudah **disetujui** (Anda sudah punya).
+
+1. Login di https://affiliate.shopee.co.id dengan akun affiliate Anda (di komputer, bukan aplikasi HP).
+2. Buka halaman **Open API**: https://affiliate.shopee.co.id/open_api (daftar API ada di `/open_api/list`).
+   Letak menu di dashboard bisa berubah; jika tidak ketemu, cari menu bernama "Open API" / "API" di sidebar atau menu profil.
+3. Jika muncul tombol untuk **mengajukan/mengaktifkan akses** Open API, ajukan dan tunggu disetujui.
+   Tanda akun belum punya akses: API membalas error `10035` ("You currently do not have access to the Shopee Affiliate Open API Platform").
+4. Setelah akses aktif, di halaman itu akan tampil **AppID** (angka) dan **Secret** (string panjang).
+   Salin keduanya. Secret biasanya hanya ditampilkan sekali atau perlu di-generate ulang; simpan di tempat aman.
+5. Masukkan ke aplikasi sebagai variabel lingkungan (jangan di-commit, jangan dikirim lewat chat):
    ```bash
-   export SHOPEE_APP_ID=...
-   export SHOPEE_SECRET=...
+   export SHOPEE_APP_ID=<AppID>
+   export SHOPEE_SECRET=<Secret>
+   cargo run --release
    ```
+   Tab Shopee di dashboard akan berganti dari "(data mock)" menjadi "(live)".
+
+### Jika gagal
+| Kode error | Arti dan solusi |
+|---|---|
+| `10020` | Signature/timestamp/credential salah, atau App dinonaktifkan. Cek AppID & Secret, dan pastikan jam server akurat (toleransi ±5 menit). |
+| `10030` | Rate limit. Naikkan `REFRESH_MINUTES`. |
+| `10031` / `10033` / `10034` | Akses ditolak / akun dibekukan / masuk blacklist. Hubungi dukungan Shopee Affiliate. |
+| `10035` | Akun belum punya akses Open API. Ajukan akses (langkah 3). |
 
 ## 2. Cara kerja API
 - Berbentuk **GraphQL**. Endpoint Indonesia yang diharapkan: `https://open-api.affiliate.shopee.co.id/graphql` (versi Brazil memakai `.com.br`; pastikan URL Indonesia di dokumentasi).
@@ -36,7 +53,7 @@ Query `productOfferV2` mengembalikan produk beserta komisi, jumlah terjual, dan 
   }
 }
 ```
-`listType` dan `sortType` menentukan daftar (mis. terlaris / komisi tertinggi); lihat nilai enum di dokumentasi.
+`listType`: 0 = semua, 2 = top performing. `sortType`: 1 = relevansi, 2 = jumlah terjual, 3 = harga tinggi→rendah, 4 = rendah→tinggi, 5 = komisi tertinggi (dari dokumentasi komunitas yang merujuk dokumen resmi).
 Petakan ke `RawItem` di [src/collector.rs](../src/collector.rs):
 
 | Field Shopee | `RawItem` |
@@ -46,7 +63,7 @@ Petakan ke `RawItem` di [src/collector.rs](../src/collector.rs):
 | (kategori, dari `productCatIds`) | `category` |
 | `price` | `price` |
 | `sales` | `sold` |
-| `commissionRate` (kemungkinan pecahan, mis. 0.08) | `commission` (persen, kalikan 100) |
+| `commissionRate` (string pecahan, \"0.25\" = 25%) | `commission` (persen, kalikan 100) |
 | `ratingStar` | `rating` |
 
 ## 4. Yang perlu dibuat di kode
