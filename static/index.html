@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trend Reader</title>
+<style>
+  :root{--bg:#0f1218;--card:#181d27;--line:#262d3b;--txt:#e6e9ef;--mut:#8b94a7;--acc:#ff6a3d;--up:#2ecc71}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--txt)}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 24px;border-bottom:1px solid var(--line)}
+  h1{font-size:18px;margin:0}
+  main{display:grid;grid-template-columns:2fr 1fr;gap:16px;padding:16px 24px}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;overflow:auto}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+  button,select{background:#232a38;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+  button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  button:disabled{opacity:.5}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td.name{white-space:normal;min-width:180px}
+  th{color:var(--mut);font-weight:500;font-size:12px}
+  .num{text-align:right}.up{color:var(--up)}.mut{color:var(--mut);font-size:12px}
+  .score{display:inline-block;min-width:34px;text-align:center;border-radius:4px;padding:1px 6px;background:#2b3345}
+  .live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#555;margin-right:6px}
+  .live.ok{background:var(--up)}
+  .md h2,.md h3{margin:10px 0 4px}.md h2{font-size:16px}.md h3{font-size:14px;color:var(--acc)}
+  .md ul{margin:4px 0;padding-left:18px}
+  details{margin-bottom:8px}summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <h1>📈 Trend Reader <span class="mut">Shopee &amp; TikTok Affiliate</span></h1>
+  <div class="bar" style="margin:0">
+    <span class="mut"><span id="live" class="live"></span><span id="status">memuat…</span></span>
+    <button id="refresh">⟳ Refresh</button>
+  </div>
+</header>
+<main>
+  <section class="card">
+    <div class="bar">
+      <button data-src="shopee" class="on">Shopee</button>
+      <button data-src="tiktok">TikTok</button>
+      <select id="cat"><option value="">Semua kategori</option></select>
+    </div>
+    <table>
+      <thead><tr><th>#</th><th>Item</th><th>Kategori</th><th class="num">Harga</th><th class="num">Terjual</th><th class="num">Views</th><th class="num">Komisi</th><th class="num">Naik 24j</th><th class="num">Skor</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+  <aside class="card">
+    <div class="bar"><b>Rangkuman Harian</b><button id="gen" style="margin-left:auto">Buat ulang hari ini</button></div>
+    <div id="sums"></div>
+  </aside>
+</main>
+<script>
+let src = 'shopee', lastRun = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = n => new Intl.NumberFormat('id-ID').format(Math.round(n));
+
+async function loadTrends() {
+  const cat = $('#cat').value;
+  const r = await fetch(`/api/trends?source=${src}&category=${encodeURIComponent(cat)}`);
+  const data = await r.json();
+  const known = new Set([...$('#cat').options].map(o => o.value));
+  if (!cat) {
+    [...new Set(data.map(d => d.category))].sort().forEach(c => {
+      if (!known.has(c)) $('#cat').add(new Option(c, c));
+    });
+  }
+  $('#rows').innerHTML = data.map((t, i) => `<tr>
+    <td>${i + 1}</td><td class="name">${esc(t.name)}</td><td>${esc(t.category)}</td>
+    <td class="num">${t.price ? 'Rp' + fmt(t.price) : '-'}</td>
+    <td class="num">${fmt(t.sold)}</td><td class="num">${fmt(t.views)}</td>
+    <td class="num">${t.commission.toFixed(0)}%</td>
+    <td class="num ${t.growth > 0 ? 'up' : ''}">${t.growth > 0 ? '▲' : ''} ${t.growth.toFixed(1)}%</td>
+    <td class="num"><span class="score">${t.score.toFixed(0)}</span></td></tr>`).join('');
+}
+
+function md(text) {
+  let html = '', inList = false;
+  for (const raw of esc(text).split('\n')) {
+    const line = raw.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    const li = line.match(/^\s*[-*] (.*)/);
+    if (li) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${li[1]}</li>`; continue; }
+    if (inList) { html += '</ul>'; inList = false; }
+    if (line.startsWith('### ')) html += `<h3>${line.slice(4)}</h3>`;
+    else if (line.startsWith('## ')) html += `<h2>${line.slice(3)}</h2>`;
+    else if (line.trim()) html += `<p>${line}</p>`;
+  }
+  return html + (inList ? '</ul>' : '');
+}
+
+async function loadSummaries() {
+  const list = await (await fetch('/api/summaries')).json();
+  $('#sums').innerHTML = list.map((s, i) => `<details ${i === 0 ? 'open' : ''}>
+    <summary>${s.date} <span class="mut">(${esc(s.model)})</span></summary>
+    <div class="md">${md(s.content)}</div></details>`).join('') || '<span class="mut">Belum ada rangkuman.</span>';
+}
+
+function renderStatus() {
+  if (!lastRun) return;
+  const d = new Date(lastRun.ts * 1000);
+  $('#status').textContent = `Diperbarui ${d.toLocaleTimeString('id-ID')} (${lastRun.kind}, ${lastRun.count} item)`;
+}
+
+async function loadStatus() {
+  lastRun = (await (await fetch('/api/status')).json()).last_run;
+  renderStatus();
+}
+
+document.querySelectorAll('[data-src]').forEach(b => b.onclick = () => {
+  src = b.dataset.src;
+  document.querySelectorAll('[data-src]').forEach(x => x.classList.toggle('on', x === b));
+  $('#cat').innerHTML = '<option value="">Semua kategori</option>';
+  loadTrends();
+});
+$('#cat').onchange = loadTrends;
+$('#refresh').onclick = async e => {
+  e.target.disabled = true;
+  try { await fetch('/api/refresh', { method: 'POST' }); } finally { e.target.disabled = false; }
+};
+$('#gen').onclick = async e => {
+  e.target.disabled = true;
+  try { await fetch('/api/summaries/generate', { method: 'POST' }); await loadSummaries(); } finally { e.target.disabled = false; }
+};
+
+// Realtime: server mengirim event setiap refresh selesai (otomatis maupun manual).
+const es = new EventSource('/api/events');
+es.onopen = () => $('#live').classList.add('ok');
+es.onerror = () => $('#live').classList.remove('ok');
+es.addEventListener('refresh', ev => {
+  lastRun = JSON.parse(ev.data);
+  renderStatus();
+  loadTrends();
+});
+
+loadTrends(); loadSummaries(); loadStatus();
+</script>
+</body>
+</html>
