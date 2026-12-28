@@ -120,7 +120,13 @@ function renderStatus() {
 }
 
 async function loadStatus() {
-  lastRun = (await (await fetch('/api/status')).json()).last_run;
+  const st = await (await fetch('/api/status')).json();
+  lastRun = st.last_run;
+  document.querySelectorAll('[data-src]').forEach(b => {
+    const kind = st.sources[b.dataset.src];
+    b.textContent = b.dataset.src === 'shopee' ? 'Shopee' : 'TikTok';
+    b.textContent += kind === 'mock' ? ' (data mock)' : ' (live)';
+  });
   renderStatus();
 }
 

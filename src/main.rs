@@ -1,6 +1,8 @@
+mod apify;
 mod collector;
 mod db;
 mod gtrends;
+mod shopee;
 mod summary;
 
 use anyhow::Result;
@@ -42,9 +44,9 @@ fn now_ts() -> i64 {
 }
 
 /// Ambil data dari semua collector pada waktu `ts` dan simpan sebagai snapshot.
-async fn collect_at(st: &Inner, ts: i64) -> Result<usize> {
+async fn collect_at(st: &Inner, ts: i64, only_mock: bool) -> Result<usize> {
     let mut total = 0;
-    for c in &st.collectors {
+    for c in st.collectors.iter().filter(|c| !only_mock || c.is_mock()) {
         match c.collect(ts).await {
             Ok(items) => {
                 db::insert_batch(&st.pool, &items, ts).await?;
@@ -76,7 +78,7 @@ async fn refresh_google(st: &Inner, ts: i64) {
 async fn refresh(st: &Inner, kind: &str) -> Result<usize> {
     let _guard = st.refresh_lock.lock().await;
     let ts = now_ts();
-    let n = collect_at(st, ts).await?;
+    let n = collect_at(st, ts, false).await?;
     refresh_google(st, ts).await;
     db::record_run(&st.pool, kind, n as i64, ts).await?;
     let _ = st.events.send(json!({"ts": ts, "kind": kind, "count": n}).to_string());
@@ -119,7 +121,12 @@ async fn google_trends(State(st): State<AppState>) -> Res<impl IntoResponse> {
 }
 
 async fn status(State(st): State<AppState>) -> Res<impl IntoResponse> {
-    Ok(Json(json!({"last_run": db::last_run(&st.pool).await?, "now": now_ts()})))
+    let sources: serde_json::Map<String, serde_json::Value> = st
+        .collectors
+        .iter()
+        .map(|c| (c.source().to_string(), json!(if c.is_mock() { "mock" } else { "live" })))
+        .collect();
+    Ok(Json(json!({"last_run": db::last_run(&st.pool).await?, "now": now_ts(), "sources": sources})))
 }
 
 async fn refresh_now(State(st): State<AppState>) -> Res<impl IntoResponse> {
@@ -152,7 +159,7 @@ async fn backfill(st: &Inner) -> Result<()> {
     println!("Database kosong, backfill 24 jam terakhir...");
     let now = now_ts();
     for h in (1..=24).rev() {
-        collect_at(st, now - h * 3600).await?;
+        collect_at(st, now - h * 3600, true).await?;
     }
     Ok(())
 }
@@ -200,6 +207,9 @@ async fn main() -> Result<()> {
         refresh_lock: Mutex::new(()),
     });
 
+    for c in st.collectors.iter().filter(|c| !c.is_mock()) {
+        db::purge_mock(&st.pool, c.source()).await?;
+    }
     backfill(&st).await?;
     refresh(&st, "startup").await?;
     let today = wib_date(now_ts());

@@ -28,11 +28,23 @@ pub trait Collector: Send + Sync {
     fn source(&self) -> &'static str;
     /// `ts` = unix detik; collector asli boleh mengabaikannya.
     async fn collect(&self, ts: i64) -> Result<Vec<RawItem>>;
+    /// true jika data simulasi (bisa di-backfill dengan waktu historis).
+    fn is_mock(&self) -> bool {
+        false
+    }
 }
 
+/// Pilih collector asli bila kredensial tersedia, jika tidak pakai mock.
 pub fn build_collectors() -> Vec<Box<dyn Collector>> {
-    // COLLECTOR=mock (default). Collector asli belum diimplementasikan.
-    vec![Box::new(Mock::new("shopee")), Box::new(Mock::new("tiktok"))]
+    let shopee: Box<dyn Collector> = match crate::shopee::Shopee::from_env() {
+        Some(c) => Box::new(c),
+        None => Box::new(Mock::new("shopee")),
+    };
+    let tiktok: Box<dyn Collector> = match crate::apify::Apify::from_env() {
+        Some(c) => Box::new(c),
+        None => Box::new(Mock::new("tiktok")),
+    };
+    vec![shopee, tiktok]
 }
 
 /// Collector data simulasi deterministik (fungsi dari waktu), sehingga
@@ -86,6 +98,9 @@ impl Collector for Mock {
     fn source(&self) -> &'static str {
         self.source
     }
+    fn is_mock(&self) -> bool {
+        true
+    }
 
     async fn collect(&self, ts: i64) -> Result<Vec<RawItem>> {
         let h = (ts - 1_767_225_600) as f64 / 3600.0; // jam sejak 2026-01-01
@@ -106,7 +121,7 @@ impl Collector for Mock {
                 let views = sold * (12 + (k % 9) as i64);
                 RawItem {
                     source: self.source,
-                    ext_id: format!("{}-{}", self.source, i),
+                    ext_id: format!("mock-{}-{}", self.source, i),
                     name: name.to_string(),
                     category: cat.to_string(),
                     price: *price,

@@ -244,3 +244,16 @@ pub async fn latest_google_trends(pool: &SqlitePool, geo: &str, limit: i64) -> R
     .fetch_all(pool)
     .await?)
 }
+
+/// Hapus data mock sebuah sumber (dipakai saat sumber itu beralih ke data asli).
+pub async fn purge_mock(pool: &SqlitePool, source: &str) -> Result<()> {
+    sqlx::query("DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE source=? AND ext_id LIKE 'mock-%')")
+        .bind(source)
+        .execute(pool)
+        .await?;
+    sqlx::query("DELETE FROM items WHERE source=? AND ext_id LIKE 'mock-%'")
+        .bind(source)
+        .execute(pool)
+        .await?;
+    Ok(())
+}

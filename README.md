@@ -31,14 +31,17 @@ Variabel lingkungan (opsional):
 ## API
 `GET /api/trends?source=&category=&limit=` · `POST /api/refresh` · `GET /api/status` · `GET /api/events` (SSE) · `GET /api/summaries` · `POST /api/summaries/generate`
 
-## Status data
-| Sumber | Status |
-|---|---|
-| Google Trends (RSS publik, `GOOGLE_TRENDS_GEO`, default `ID`) | **Data asli**, tampil di panel "Google Trends" dan masuk rangkuman |
-| Shopee | Mock. Panduan aktivasi: [docs/shopee-setup.md](docs/shopee-setup.md) |
-| TikTok | Mock. Creative Center tidak punya API resmi (lihat catatan di pesan/diskusi) |
+## Sumber data
+Collector dipilih otomatis dari variabel lingkungan; tanpa kredensial dipakai data mock (ditandai "data mock" di tab).
 
-Collector baru dibuat dengan mengimplementasikan trait `Collector` di [src/collector.rs](src/collector.rs) lalu mendaftarkannya di `build_collectors()`.
+| Sumber | Aktif jika | Keterangan |
+|---|---|---|
+| Google Trends | selalu (RSS publik, `GOOGLE_TRENDS_GEO`, default `ID`) | Referensi permintaan pencarian |
+| Shopee | `SHOPEE_APP_ID` + `SHOPEE_SECRET` | Affiliate Open API resmi, lihat [docs/shopee-setup.md](docs/shopee-setup.md) |
+| TikTok | `APIFY_TOKEN` + `APIFY_ACTOR` (+ `APIFY_INPUT`, `APIFY_MIN_INTERVAL_HOURS`=24) | Scraper berbayar Apify untuk TikTok Creative Center. Skema output tiap actor berbeda, sesuaikan pemetaan di [src/apify.rs](src/apify.rs) |
+
+TikTok Creative Center tidak punya API resmi dan memblokir akses langsung dari server, jadi tidak diakses langsung.
+Saat sebuah sumber beralih ke data asli, data mock sumber itu dihapus. Pertumbuhan 24 jam baru akurat setelah data asli terkumpul sehari.
 
 ## Catatan
 Belum ada autentikasi; jangan expose ke internet publik tanpa reverse proxy yang memberi auth. Endpoint `POST` sebaiknya dilindungi.
