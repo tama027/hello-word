@@ -29,6 +29,10 @@ pub async fn init(url: &str) -> Result<SqlitePool> {
         "CREATE TABLE IF NOT EXISTS summaries (
             date TEXT PRIMARY KEY, content TEXT NOT NULL,
             model TEXT NOT NULL, created_at INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS google_trends (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts INTEGER NOT NULL, geo TEXT NOT NULL,
+            keyword TEXT NOT NULL, traffic INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             ts INTEGER NOT NULL, kind TEXT NOT NULL, count INTEGER NOT NULL)",
@@ -201,6 +205,42 @@ pub async fn category_stats(pool: &SqlitePool, source: &str) -> Result<Vec<(Stri
          WHERE i.source = ? GROUP BY i.category ORDER BY AVG(s.score) DESC",
     )
     .bind(source)
+    .fetch_all(pool)
+    .await?)
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub struct SearchTrend {
+    pub keyword: String,
+    pub traffic: i64,
+    pub ts: i64,
+}
+
+pub async fn save_google_trends(pool: &SqlitePool, geo: &str, rows: &[(String, i64)], ts: i64) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    for (kw, traffic) in rows {
+        sqlx::query("INSERT INTO google_trends(ts, geo, keyword, traffic) VALUES(?,?,?,?)")
+            .bind(ts)
+            .bind(geo)
+            .bind(kw)
+            .bind(traffic)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Kata kunci pada pengambilan terbaru untuk `geo`, diurutkan menurut traffic.
+pub async fn latest_google_trends(pool: &SqlitePool, geo: &str, limit: i64) -> Result<Vec<SearchTrend>> {
+    Ok(sqlx::query_as(
+        "SELECT keyword, traffic, ts FROM google_trends
+         WHERE geo=? AND ts=(SELECT MAX(ts) FROM google_trends WHERE geo=?)
+         ORDER BY traffic DESC LIMIT ?",
+    )
+    .bind(geo)
+    .bind(geo)
+    .bind(limit)
     .fetch_all(pool)
     .await?)
 }

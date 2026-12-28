@@ -1,5 +1,6 @@
 mod collector;
 mod db;
+mod gtrends;
 mod summary;
 
 use anyhow::Result;
@@ -55,10 +56,28 @@ async fn collect_at(st: &Inner, ts: i64) -> Result<usize> {
     Ok(total)
 }
 
+fn trends_geo() -> String {
+    std::env::var("GOOGLE_TRENDS_GEO").unwrap_or_else(|_| "ID".into())
+}
+
+/// Referensi Google Trends; kegagalan tidak boleh menggagalkan refresh utama.
+async fn refresh_google(st: &Inner, ts: i64) {
+    let geo = trends_geo();
+    match gtrends::fetch(&geo).await {
+        Ok(rows) => {
+            if let Err(e) = db::save_google_trends(&st.pool, &geo, &rows, ts).await {
+                eprintln!("simpan Google Trends gagal: {e}");
+            }
+        }
+        Err(e) => eprintln!("Google Trends gagal: {e}"),
+    }
+}
+
 async fn refresh(st: &Inner, kind: &str) -> Result<usize> {
     let _guard = st.refresh_lock.lock().await;
     let ts = now_ts();
     let n = collect_at(st, ts).await?;
+    refresh_google(st, ts).await;
     db::record_run(&st.pool, kind, n as i64, ts).await?;
     let _ = st.events.send(json!({"ts": ts, "kind": kind, "count": n}).to_string());
     Ok(n)
@@ -93,6 +112,10 @@ async fn trends(State(st): State<AppState>, Query(q): Query<TrendQuery>) -> Res<
     let category = q.category.filter(|c| !c.is_empty());
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
     Ok(Json(db::latest_trends(&st.pool, &source, category.as_deref(), limit).await?))
+}
+
+async fn google_trends(State(st): State<AppState>) -> Res<impl IntoResponse> {
+    Ok(Json(db::latest_google_trends(&st.pool, &trends_geo(), 20).await?))
 }
 
 async fn status(State(st): State<AppState>) -> Res<impl IntoResponse> {
@@ -188,6 +211,7 @@ async fn main() -> Result<()> {
     let app = Router::new()
         .route("/", get(index))
         .route("/api/trends", get(trends))
+        .route("/api/google-trends", get(google_trends))
         .route("/api/status", get(status))
         .route("/api/refresh", post(refresh_now))
         .route("/api/summaries", get(summaries))

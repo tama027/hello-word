@@ -32,7 +32,13 @@ Variabel lingkungan (opsional):
 `GET /api/trends?source=&category=&limit=` · `POST /api/refresh` · `GET /api/status` · `GET /api/events` (SSE) · `GET /api/summaries` · `POST /api/summaries/generate`
 
 ## Status data
-Saat ini memakai **collector mock** (data simulasi) agar aplikasi langsung berjalan. Untuk data asli, implementasikan trait `Collector` di [src/collector.rs](src/collector.rs) (Shopee Affiliate Open API, TikTok Creative Center / TikTok Shop API) lalu daftarkan di `build_collectors()`. Gunakan API resmi; scraping umumnya melanggar ketentuan layanan.
+| Sumber | Status |
+|---|---|
+| Google Trends (RSS publik, `GOOGLE_TRENDS_GEO`, default `ID`) | **Data asli**, tampil di panel "Google Trends" dan masuk rangkuman |
+| Shopee | Mock. Panduan aktivasi: [docs/shopee-setup.md](docs/shopee-setup.md) |
+| TikTok | Mock. Creative Center tidak punya API resmi (lihat catatan di pesan/diskusi) |
+
+Collector baru dibuat dengan mengimplementasikan trait `Collector` di [src/collector.rs](src/collector.rs) lalu mendaftarkannya di `build_collectors()`.
 
 ## Catatan
 Belum ada autentikasi; jangan expose ke internet publik tanpa reverse proxy yang memberi auth. Endpoint `POST` sebaiknya dilindungi.

@@ -50,9 +50,15 @@
       <tbody id="rows"></tbody>
     </table>
   </section>
-  <aside class="card">
+  <aside>
+  <div class="card" style="margin-bottom:16px">
+    <div class="bar"><b>Google Trends</b><span class="mut">referensi permintaan pencarian</span></div>
+    <table><tbody id="gt"></tbody></table>
+  </div>
+  <div class="card">
     <div class="bar"><b>Rangkuman Harian</b><button id="gen" style="margin-left:auto">Buat ulang hari ini</button></div>
     <div id="sums"></div>
+  </div>
   </aside>
 </main>
 <script>
@@ -78,6 +84,12 @@ async function loadTrends() {
     <td class="num">${t.commission.toFixed(0)}%</td>
     <td class="num ${t.growth > 0 ? 'up' : ''}">${t.growth > 0 ? '▲' : ''} ${t.growth.toFixed(1)}%</td>
     <td class="num"><span class="score">${t.score.toFixed(0)}</span></td></tr>`).join('');
+}
+
+async function loadGoogle() {
+  const d = await (await fetch('/api/google-trends')).json();
+  $('#gt').innerHTML = d.map(t => `<tr><td class="name">${esc(t.keyword)}</td><td class="num mut">${fmt(t.traffic)}+</td></tr>`).join('')
+    || '<tr><td class="mut">Belum ada data.</td></tr>';
 }
 
 function md(text) {
@@ -135,10 +147,10 @@ es.onerror = () => $('#live').classList.remove('ok');
 es.addEventListener('refresh', ev => {
   lastRun = JSON.parse(ev.data);
   renderStatus();
-  loadTrends();
+  loadTrends(); loadGoogle();
 });
 
-loadTrends(); loadSummaries(); loadStatus();
+loadGoogle(); loadTrends(); loadSummaries(); loadStatus();
 </script>
 </body>
 </html>

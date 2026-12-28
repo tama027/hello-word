@@ -21,6 +21,14 @@ async fn build_digest(pool: &SqlitePool, date: &str) -> Result<String> {
             out += &format!("- **{c}**: rata-rata skor {score:.0}, pertumbuhan {growth:.1}%\n");
         }
     }
+    let geo = std::env::var("GOOGLE_TRENDS_GEO").unwrap_or_else(|_| "ID".into());
+    let gt = db::latest_google_trends(pool, &geo, 10).await?;
+    if !gt.is_empty() {
+        out += &format!("\n### Google Trends ({geo}) — pencarian terpopuler (referensi permintaan)\n");
+        for t in gt {
+            out += &format!("- **{}** — ±{} pencarian\n", t.keyword, t.traffic);
+        }
+    }
     Ok(out)
 }
 
@@ -29,7 +37,7 @@ async fn gemini(digest: &str, key: &str, model: &str) -> Result<String> {
         "Kamu analis trend e-commerce untuk affiliate marketer Indonesia (Shopee & TikTok). \
          Berdasarkan data berikut, tulis rangkuman harian singkat dalam Bahasa Indonesia (markdown): \
          (1) gambaran umum, (2) produk/video paling potensial dan alasannya, (3) kategori naik/turun, \
-         (4) 3 saran aksi konkret hari ini. Jangan mengarang angka di luar data.\n\n{digest}"
+         (4) kaitkan dengan kata kunci Google Trends bila relevan (sebagai sinyal permintaan), (5) 3 saran aksi konkret hari ini. Jangan mengarang angka di luar data.\n\n{digest}"
     );
     let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent");
     let resp: Value = reqwest::Client::new()
